@@ -41,22 +41,10 @@ def slice_fraction(sequence, i, n):
     The last slice will be longer if the sequence can't be splitted even-sized or
     n is greater than the sequence's size.
     """
-    total = len(sequence)
-
-    per_slice = total // n
-
-    if not per_slice:
-        return sequence if i == n else type(sequence)()
-
-    ranges = [[n, n + per_slice] for n in range(0, total, per_slice)]
-
-    # fix last
-    if total % n != 0:
-        ranges = ranges[:-1]
-        ranges[-1][1] = None
-
-    portion = dict(enumerate(ranges, 1))[i]
-    return sequence[slice(*portion)]
+    per_slice = len(sequence) // n
+    start = (i - 1) * per_slice
+    stop = i * per_slice if i != n else None
+    return sequence[start:stop]
 
 
 def slice_percentage_range(sequence, start, end):
@@ -164,13 +152,15 @@ def _slice_fraction_per_function(
             sequence[k] for k in range(total) if ((base + k) % n) + 1 == i
         )
         return result
-    # total >= n: same logic as slice_fraction
-    ranges = [[j, j + per_slice] for j in range(0, total, per_slice)]
-    if total % n != 0:
-        ranges = ranges[:-1]
-        ranges[-1][1] = None
-    portion_range = dict(enumerate(ranges, 1))[i]
-    return sequence[slice(*portion_range)]
+    return slice_fraction(sequence, i, n)
+
+
+def _collection_key(item: pytest.Item):
+    """Use source and parameter declaration order, even if a plugin shuffled items."""
+    path, line, _ = item.location
+    callspec = getattr(item, "callspec", None)
+    indices = tuple(callspec.indices.values()) if callspec else ()
+    return path, line or 0, _item_base_key(item), indices, item.nodeid
 
 
 def _portion_items(
@@ -183,6 +173,7 @@ def _portion_items(
     """Apply portion string to a list of items; returns (selected, deselected).
     When per_function and len(items) < n, use small_offset for global round-robin
     across all small groups."""
+    items = sorted(items, key=_collection_key)
     deselected = []
     if "/" in portion:
         i, n = [int(x) for x in portion.split("/")]
@@ -260,10 +251,10 @@ def pytest_collection_modifyitems(config, items):
             )
             selected.extend(sel)
             deselected.extend(des)
-        items[:] = selected
-        config.hook.pytest_deselected(items=deselected)
-        return
+    else:
+        selected, deselected = _portion_items(items, portion)
 
-    selected, deselected = _portion_items(items, portion)
-    items[:] = selected
+    # Restore the incoming order across functions as well as within each group.
+    selected_set = set(selected)
+    items[:] = [item for item in items if item in selected_set]
     config.hook.pytest_deselected(items=deselected)
