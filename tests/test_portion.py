@@ -101,6 +101,35 @@ def test_reordered_fixture_portions(pytester, mode):
         )
 
 
+def test_fixture_portions_preserve_interleaved_functions(pytester):
+    pytester.makeconftest("""
+        import pytest
+
+        @pytest.hookimpl(tryfirst=True)
+        def pytest_collection_modifyitems(items):
+            # Collect b[1], a[1], b[0], a[0] instead of grouping by function.
+            items[:] = [items[3], items[1], items[2], items[0]]
+    """)
+    pytester.makepyfile("""
+        import pytest
+
+        @pytest.mark.parametrize("i", [0, 1])
+        def test_a(i):
+            pass
+
+        @pytest.mark.parametrize("i", [0, 1])
+        def test_b(i):
+            pass
+    """)
+
+    for portion, index in [("1/2", 0), ("2/2", 1)]:
+        result = pytester.runpytest("-v", "--portion", portion, "--portion-functions")
+        result.assert_outcomes(passed=2, deselected=2)
+        result.stdout.fnmatch_lines(
+            [f"*test_b[[]{index}] PASSED*", f"*test_a[[]{index}] PASSED*"]
+        )
+
+
 def test_fixture_portions_include_the_entire_remainder():
     # Five parameter cases split three ways should contribute 1, 1 and 3 cases.
     cases = list(range(5))

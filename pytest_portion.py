@@ -173,7 +173,6 @@ def _portion_items(
     """Apply portion string to a list of items; returns (selected, deselected).
     When per_function and len(items) < n, use small_offset for global round-robin
     across all small groups."""
-    collected = items
     items = sorted(items, key=_collection_key)
     deselected = []
     if "/" in portion:
@@ -200,9 +199,7 @@ def _portion_items(
         selected = items[slice_selected]
         deselected.extend(items[: slice_selected.start])
         deselected.extend(items[slice_selected.stop :])
-    # Only partition membership needs to be stable. Keep the requested run order.
-    selected_set = set(selected)
-    return [item for item in collected if item in selected_set], deselected
+    return selected, deselected
 
 
 def pytest_collection_modifyitems(config, items):
@@ -254,10 +251,10 @@ def pytest_collection_modifyitems(config, items):
             )
             selected.extend(sel)
             deselected.extend(des)
-        items[:] = selected
-        config.hook.pytest_deselected(items=deselected)
-        return
+    else:
+        selected, deselected = _portion_items(items, portion)
 
-    selected, deselected = _portion_items(items, portion)
-    items[:] = selected
+    # Restore the incoming order across functions as well as within each group.
+    selected_set = set(selected)
+    items[:] = [item for item in items if item in selected_set]
     config.hook.pytest_deselected(items=deselected)
