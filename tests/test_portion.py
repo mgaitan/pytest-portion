@@ -72,6 +72,41 @@ def test_select_fraction(testdir, portion, selected, expected):
     assert expected in result.outlines[-1]
 
 
+@pytest.mark.parametrize("mode", [(), ("--portion-functions",)])
+def test_reordered_fixture_portions(pytester, mode):
+    pytester.makeconftest("""
+        import pytest
+
+        @pytest.hookimpl(tryfirst=True)
+        def pytest_collection_modifyitems(config, items):
+            if config.getoption("portion") == "1/2":
+                items.reverse()
+    """)
+    pytester.makepyfile("""
+        import pytest
+
+        @pytest.fixture(params=["red", "blue", "green", "orange"])
+        def color(request):
+            return request.param
+
+        def test_color(color):
+            pass
+    """)
+
+    for portion, expected in [("1/2", ["blue", "red"]), ("2/2", ["green", "orange"])]:
+        result = pytester.runpytest("-v", "--portion", portion, *mode)
+        result.assert_outcomes(passed=2, deselected=2)
+        result.stdout.fnmatch_lines(
+            [f"*test_color[[]{color}] PASSED*" for color in expected]
+        )
+
+
+def test_fixture_portions_include_the_entire_remainder():
+    # Five parameter cases split three ways should contribute 1, 1 and 3 cases.
+    cases = list(range(5))
+    assert [slice_fraction(cases, i, 3) for i in (1, 2, 3)] == [[0], [1], [2, 3, 4]]
+
+
 def test_portion_files_and_functions_mutually_exclusive(pytester):
     """--portion-files and --portion-functions cannot be used together."""
     pytester.makepyfile("def test_foo(): pass")
